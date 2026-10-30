@@ -46,22 +46,45 @@ const normalizeAttachments = (attachments) => {
 
 const getHtml = (data) => (typeof data === 'string' ? data : data?.html || data?.emailTemplate || '');
 
-const createCustomTransporter = (body) => nodemailer.createTransport({
-  host: body.smtpHost,
-  port: Number(body.smtpPort) || 587,
-  secure: body.secure === true,
-  auth: { user: body.smtpUser, pass: body.smtpPass },
-  connectionTimeout: 20000,
-  greetingTimeout: 20000,
-});
+const createCustomTransporter = (body) => {
+  const port = Number(body.smtpPort) || 587;
+  return nodemailer.createTransport({
+    host: String(body.smtpHost).trim(),
+    port,
+    // Port 465 is implicit TLS; a site that left "secure" unticked would otherwise hang.
+    secure: body.secure === true || body.secure === 'true' || port === 465,
+    auth: { user: String(body.smtpUser).trim(), pass: body.smtpPass },
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 30000,
+  });
+};
+
+/** Turns nodemailer error codes into messages a site owner can act on. */
+const describeSmtpError = (error) => {
+  switch (error?.code) {
+    case 'EAUTH':
+      return 'SMTP login failed. Check the username and password (some providers need an app password).';
+    case 'ETIMEDOUT':
+    case 'ECONNECTION':
+    case 'ESOCKET':
+      return 'Could not connect to the SMTP server. Check the host, port and secure (SSL) setting.';
+    case 'EDNS':
+      return 'SMTP host not found. Check the host name.';
+    case 'EENVELOPE':
+      return 'The SMTP server rejected the sender or recipient address.';
+    default:
+      return error?.message || String(error);
+  }
+};
 
 const hasCustomSmtp = (body) => Boolean(body.smtpHost && body.smtpUser && body.smtpPass);
 
 const sendFailure = (res, route, error, status = 500) => {
-  console.error(`[${route}] Send failed:`, error?.message || error);
+  console.error(`[${route}] Send failed:`, error?.code || '', error?.message || error);
   res.status(status).json({
     success: false,
-    error: error?.message || String(error),
+    error: describeSmtpError(error),
     code: error?.code,
   });
 };
