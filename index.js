@@ -112,6 +112,33 @@ app.post('/proton', async (req, res) => {
   }
 });
 
+// Simple email endpoint compatible with Email-sender's /api/v1/email payload.
+const sendSimpleEmail = async (req, res) => {
+  const { email, subject, data } = req.body || {};
+  const html = data?.emailTemplate;
+  if (!email || !subject || !html) {
+    return res.status(400).json({
+      success: false,
+      error: 'email, subject and data.emailTemplate are required',
+    });
+  }
+
+  try {
+    const info = await protonTransporter.sendMail({
+      from: PROTON_FROM,
+      to: email,
+      subject,
+      html,
+    });
+    console.info(`[api/v1/email] Sent to ${maskEmail(email)} (messageId: ${info.messageId})`);
+    return res.status(200).json({ success: true, message: 'Email sent!' });
+  } catch (error) {
+    return sendFailure(res, 'api/v1/email', error);
+  }
+};
+
+app.post('/api/v1/email', sendSimpleEmail);
+
 // Customer quote emails (QUOTE_EMAIL_SEND_URL). Uses the site's SMTP when configured.
 app.post('/sendemail', async (req, res) => {
   const body = req.body || {};
